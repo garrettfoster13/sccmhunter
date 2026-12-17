@@ -1,3 +1,4 @@
+import argparse
 import unittest
 
 import cmd2
@@ -9,6 +10,16 @@ def _parser_factories():
     for name in dir(PARSERS):
         if name.endswith("_parser") or name.endswith("_parsers"):
             yield name, getattr(PARSERS, name)
+
+
+class DoDecryptParsersTests(unittest.TestCase):
+
+    def test_do_decrypt_parsers(self):
+        parsers = PARSERS.do_decrypt_parsers()
+        result = parsers.parse_args(['some_test_blob'])
+
+        self.assertEqual(result.blob, 'some_test_blob')
+        self.assertIsInstance(parsers, argparse.ArgumentParser)
 
 
 class ParserFactoryTests(unittest.TestCase):

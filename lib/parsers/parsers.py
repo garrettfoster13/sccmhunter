@@ -108,3 +108,4 @@ class PARSERS:
         parser = cmd2.Cmd2ArgumentParser()
         parser.add_argument('blob', action='store', help="Encrypted blob to decrypt")
         return parser
+

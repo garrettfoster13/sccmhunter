@@ -245,7 +245,6 @@ class CMPIVOT(AdminServiceClient):
         endpoint = f"https://{self.target}/AdminService/v1.0/{self.endpoint}({self.device})/AdminService.RunCMPivot"
         try:
             r = self.http_post(endpoint, json_data=body)
-            print(body)
             if r.status_code == 200:
                 js0n = r.json()
                 if self.endpoint == "Collections":
@@ -835,13 +834,23 @@ class SMSAPPLICATION(AdminServiceClient):
             self.app_CI_ID = response.get("CI_ID")
             return True
         else:
+            logger.info("[-] Failed to create application")
+            logger.info(r.status_code)
+            logger.info(r.text)
             return False
         
     def check_if_application_exists(self):
         logger.info("[*] Checking if application already exists")
         url = f"https://{self.target}/AdminService/wmi/SMS_Application?$filter=LocalizedDisplayName eq '{self.app_name}'"
         r = self.adminservice_get(url)
-    
+        if r.status_code == 200:
+            response = r.json()
+            return len(response.get('value', [])) > 0
+        logger.info("[-] Failed to query for existing applications")
+        logger.info(r.status_code)
+        logger.info(r.text)
+        return False
+
     def new_application(self):
         is_name_used = self.check_if_application_exists()   
         if is_name_used:
@@ -899,7 +908,12 @@ class SMSAPPLICATION(AdminServiceClient):
             response = r.json()
             self.collection_id = response.get("CollectionID")
             return True
-    
+        else:
+            logger.info("[-] Failed to create collection")
+            logger.info(r.status_code)
+            logger.info(r.text)
+            return False
+
 
     def add_collection_member(self):
         url = f"https://{self.target}/AdminService/wmi/SMS_Collection('{self.collection_id}')/AdminService.AddMembershipRule"
@@ -918,6 +932,9 @@ class SMSAPPLICATION(AdminServiceClient):
             logger.info(f"[+] Added {self.resource_name} {self.target_resource} to {self.collection_name}")
             return True
         else:
+            logger.info(f"[-] Failed to add resource {self.target_resource} to {self.collection_name}")
+            logger.info(r.status_code)
+            logger.info(r.text)
             return False
         
     def validated_collection_membership(self):
@@ -953,6 +970,11 @@ class SMSAPPLICATION(AdminServiceClient):
             return True
         elif r.status_code == 404:
             logger.info(f"[-] Resource with ResourceID {self.target_resource}. Check your target resource id argument.")
+            return False
+        else:
+            logger.info(f"[-] Failed to validate resource {self.target_resource}")
+            logger.info(r.status_code)
+            logger.info(r.text)
             return False
 
 
@@ -1002,6 +1024,9 @@ class SMSAPPLICATION(AdminServiceClient):
             return True
             
         else:
+            logger.info("[-] Failed to create deployment")
+            logger.info(r.status_code)
+            logger.info(r.text)
             return False
         
     def is_deployment_ready(self):
@@ -1042,35 +1067,38 @@ class SMSAPPLICATION(AdminServiceClient):
             time.sleep(60)
             return True
         else:
+            logger.info("[-] Failed to initiate client operation")
+            logger.info(r.status_code)
+            logger.info(r.text)
             return False
         
     def existing_collection(self):
         logger.info(f"[*] Checking for existing collection with ID {self.collection_id}")
-        url = f"https://{self.target}/AdminService/wmi/SMS_Collection/{self.collection_id}"
+        url = f"https://{self.target}/AdminService/wmi/SMS_Collection('{self.collection_id}')"
         r = self.adminservice_get(url)
         if r.status_code == 200:
             response = r.json()
-            self.collection_name = response["value"][0]["Name"]
+            self.collection_name = response["Name"]
             logger.info(f"[+] Found collection {self.collection_name} with {self.collection_id}")
             return True
         else:
             logger.info("[-] Could not find a collection name for the provided collection ID.")
+            logger.info(r.status_code)
+            logger.info(r.text)
             return False
-
-        return
 
     
     def cleanup(self):
         logger.info("[*] Cleaning up")
         
-        delete_deployment_url = f"https://{self.target}/AdminService/wmi/SMS_ApplicationAssignment/{self.assignment_id}"
+        delete_deployment_url = f"https://{self.target}/AdminService/wmi/SMS_ApplicationAssignment({self.assignment_id})"
         r = self.adminservice_delete(delete_deployment_url)
         if r.status_code == 204:
             logger.info(f"[+] Deleted the {self.deployment_name} deployment")
             time.sleep(5)
         else:
             logger.info(r.status_code)
-            logger.info(self.jprint(r.json()))
+            logger.info(r.text)
         
         delete_application_url = f"https://{self.target}/AdminService/wmi/SMS_Application({self.app_CI_ID})"
         expire_application_url = f"{delete_application_url}/AdminService.SetIsExpired"
@@ -1086,20 +1114,27 @@ class SMSAPPLICATION(AdminServiceClient):
                 time.sleep(5)    
             else:
                 logger.info(r.status_code)
-                logger.info(self.jprint(r.json()))
+                logger.info(r.text)
 
             
-        delete_collection_url =  f"https://{self.target}/AdminService/wmi/SMS_Collection/{self.collection_id})"
+        delete_collection_url =  f"https://{self.target}/AdminService/wmi/SMS_Collection('{self.collection_id}')"
         
         r = self.adminservice_delete(delete_collection_url)
         if r.status_code == 204:
             logger.info(f"[+] Deleted the {self.collection_name} collection")
+        else:
+            logger.info(r.status_code)
+            logger.info(r.text)
         
         logger.info("[+] Completed execution")
         return
         
         
     def run(self, path, runas_user, name, collection_type, target_resource, collection_id, working_dir=""):
+        if target_resource and not collection_type:
+            logger.info("[-] Collection type (-c user|device) is required when targeting a resource (-t)")
+            return
+        
         if runas_user == False:
             self.runas_user = "User"
         else:
